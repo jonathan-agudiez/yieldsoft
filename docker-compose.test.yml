@@ -1,0 +1,42 @@
+name: yieldsoft-test
+
+services:
+  db-test:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: yieldsoft_test
+      MARIADB_USER: yieldsoft_test
+      MARIADB_PASSWORD: yieldsoft_test
+      MARIADB_ROOT_PASSWORD: yieldsoft_root_test
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    tmpfs:
+      - /var/lib/mysql
+
+  backend-test:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.test
+    environment:
+      APP_ENV: testing
+      APP_KEY: base64:lOTd/92FoIShCyF9qhrRQcSLDyKPtWrtXBqqyVMURCo=
+      APP_DEBUG: "true"
+      DB_CONNECTION: mysql
+      DB_HOST: db-test
+      DB_PORT: 3306
+      DB_DATABASE: yieldsoft_test
+      DB_USERNAME: yieldsoft_test
+      DB_PASSWORD: yieldsoft_test
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+      BROADCAST_CONNECTION: log
+    depends_on:
+      db-test:
+        condition: service_healthy
+    command: >
+      sh -lc "php artisan migrate:fresh --force && php artisan test"

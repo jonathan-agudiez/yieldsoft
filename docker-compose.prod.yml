@@ -1,0 +1,114 @@
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: deploy/gateway/Dockerfile
+    env_file:
+      - .env.production
+    depends_on:
+      backend:
+        condition: service_healthy
+      reverb:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    restart: unless-stopped
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    env_file:
+      - .env.production
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    volumes:
+      - backend_storage:/var/www/html/storage
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/api/healthz/ready >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    env_file:
+      - .env.production
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["php", "artisan", "queue:work", "database", "--sleep=1", "--tries=3", "--timeout=120", "--max-time=3600"]
+    restart: unless-stopped
+    volumes:
+      - backend_storage:/var/www/html/storage
+
+  scheduler:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    env_file:
+      - .env.production
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh", "/var/www/html/docker/scheduler.sh"]
+    restart: unless-stopped
+    volumes:
+      - backend_storage:/var/www/html/storage
+
+  reverb:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    env_file:
+      - .env.production
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
+    restart: unless-stopped
+    volumes:
+      - backend_storage:/var/www/html/storage
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'php -r ''exit((int)!@fsockopen("127.0.0.1", 8080));'''
+      interval: 20s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+
+  db:
+    image: mariadb:11.4
+    env_file:
+      - .env.production
+    environment:
+      MARIADB_DATABASE: ${DB_DATABASE}
+      MARIADB_USER: ${DB_USERNAME}
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mariadb-admin", "ping", "-h", "127.0.0.1", "-uroot", "-p${DB_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  db_data:
+  backend_storage:
+  caddy_data:
+  caddy_config:
